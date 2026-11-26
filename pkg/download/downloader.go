@@ -5,22 +5,19 @@ package downloader
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path"
-	"time"
 
+	"github.com/name212/mmdb-cli/pkg/store/tmp"
 	"github.com/name212/netpacket/l7/http/client"
 )
 
 type Downloader struct {
-	u               *URL
-	appendTimestamp bool
-	logger          *slog.Logger
-
-	cl *client.Client
+	logger *slog.Logger
+	doer   *requestDoer
 }
 
 func NewDownloader(u *URL, opts ...client.ClientOpt) (*Downloader, error) {
@@ -41,22 +38,18 @@ func NewDownloader(u *URL, opts ...client.ClientOpt) (*Downloader, error) {
 	}
 
 	return &Downloader{
-		cl: cl,
-		u:  u,
+		doer: &requestDoer{
+			u:  u,
+			cl: cl,
+		},
 	}, nil
-}
-
-func (d *Downloader) WithAppendUnixTimestamp() *Downloader {
-	d.appendTimestamp = true
-	return d
 }
 
 func (d *Downloader) WithLogger(l *slog.Logger) *Downloader {
 	if l != nil {
 		l = slog.New(l.Handler()).With(
-			slog.String("url_template", d.u.Template),
-			slog.Bool("append_timestamp", d.appendTimestamp),
-			slog.String(client.LogTypeAttr, "mmdb-downloader"),
+			slog.String("url_template", d.doer.u.Template),
+			slog.Bool("mmdb-downloader", true),
 		)
 	}
 	d.logger = l
@@ -69,26 +62,20 @@ func (d *Downloader) DownloadFile(ctx context.Context, dest string) error {
 		return fmt.Errorf("destination file is dir")
 	}
 
-	now := time.Now().UnixNano()
-
-	tempName := fmt.Sprintf(
-		"%s.%d.tmp",
-		path.Base(dest),
-		now,
+	mover := tmp.NewFileMover(dest)
+	runner, err := tmp.NewViaTmpFileRunner(
+		mover,
+		tmp.WithLogger(d.logger),
+		tmp.WithName(path.Base(dest)),
+		tmp.WithTmpDir(path.Dir(dest)),
 	)
 
-	tempFull := path.Join(
-		path.Dir(dest),
-		tempName,
-	)
-
-	if d.appendTimestamp {
-		dest = fmt.Sprintf("%s.%d", dest, now)
+	if err != nil {
+		return fmt.Errorf("cannot create tmp file runner: %w", err)
 	}
 
 	logAttrs := []any{
 		slog.String("destination", dest),
-		slog.String("temp_file", tempFull),
 	}
 
 	d.log(
@@ -97,7 +84,7 @@ func (d *Downloader) DownloadFile(ctx context.Context, dest string) error {
 		logAttrs,
 	)
 
-	if err := d.doRequest(ctx, tempFull, dest, logAttrs); err != nil {
+	if err := runner.Do(ctx, d.doer); err != nil {
 		logAttrs = append(logAttrs, slog.String(client.LogErrAttr, err.Error()))
 		d.log(client.LogFuncErr, "cannot download", logAttrs)
 
@@ -112,10 +99,6 @@ func logDebug(l *slog.Logger) client.LogFunc {
 	return l.Debug
 }
 
-func logWarn(l *slog.Logger) client.LogFunc {
-	return l.Warn
-}
-
 func (d *Downloader) log(c client.LogFuncConsumer, msg string, attrs []any) {
 	if d.logger == nil {
 		return
@@ -124,80 +107,38 @@ func (d *Downloader) log(c client.LogFuncConsumer, msg string, attrs []any) {
 	c(d.logger)(msg, attrs...)
 }
 
-func (d *Downloader) doRequest(ctx context.Context, tmpFileName, dest string, logAttrs []any) error {
-	tmpFile, err := os.OpenFile(tmpFileName, os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return fmt.Errorf("cannot open temp file for download: %w", err)
+type responseBody struct {
+	body *client.ResponseBody
+}
+
+func (b *responseBody) Copy(dest io.Writer) (int64, error) {
+	return b.body.Copy(dest)
+}
+
+func (b *responseBody) Close() error {
+	return b.body.Close()
+}
+
+type requestDoer struct {
+	u  *URL
+	cl *client.Client
+}
+
+func (r *requestDoer) Do(ctx context.Context) (tmp.Copier, error) {
+	path := client.GetFullPathFromURL(r.u.preparedUrl)
+	b, err := r.cl.Get(ctx, path)
+
+	body := &responseBody{
+		body: b,
 	}
-
-	tmpFileName = tmpFile.Name()
-
-	warn := func(msg string, err error) {
-		if d.logger == nil {
-			return
-		}
-
-		a := make([]any, 0, len(logAttrs)+1)
-		a = append(a, logAttrs...)
-		a = append(a, slog.String(client.LogErrAttr, err.Error()))
-
-		d.log(logWarn, msg, a)
-	}
-
-	defer func() {
-		if tmpFile != nil {
-			if err := tmpFile.Close(); err != nil {
-				warn("cannot close temp file, file not removed", err)
-				return
-			}
-		}
-
-		if err := os.Remove(tmpFileName); err != nil && !errors.Is(err, os.ErrNotExist) {
-			warn("cannot remove temp file", err)
-		}
-
-	}()
-
-	if err := tmpFile.Truncate(0); err != nil {
-		return fmt.Errorf("cannot truncate temp file '%s': %w", tmpFile.Name(), err)
-	}
-
-	path := client.GetFullPathFromURL(d.u.preparedUrl)
-
-	body, err := d.cl.Get(ctx, path)
-	defer func() {
-		if err := body.Close(); err != nil {
-			warn("cannot close response body", err)
-		}
-	}()
 
 	if err != nil {
-		return fmt.Errorf("cannot perform request")
+		return body, fmt.Errorf("cannot perform request: %w", err)
 	}
 
-	if body == nil {
-		return fmt.Errorf("request returns no body")
+	if b == nil {
+		return body, fmt.Errorf("request returns no body response")
 	}
 
-	n, err := body.Copy(tmpFile)
-	if err != nil {
-		return fmt.Errorf("cannot copy body to tmp file")
-	}
-
-	if n < 1 {
-		return fmt.Errorf("write zero bytes from body")
-	}
-
-	if err := tmpFile.Close(); err != nil {
-		tmpFile = nil
-		return fmt.Errorf("cannot close temp file '%s' after download: %w", tmpFileName, err)
-	}
-
-	tmpFile = nil
-
-	if err := os.Rename(tmpFileName, dest); err != nil {
-		return fmt.Errorf("cannot move temp file '%s' to destination '%s': %w", tmpFileName, dest, err)
-	}
-
-	return nil
+	return body, nil
 }
