@@ -128,6 +128,14 @@ func (s *FSStore) WithLogger(l *slog.Logger) *FSStore {
 	return s
 }
 
+func (s *FSStore) Name() string {
+	return s.name
+}
+
+func (s *FSStore) TmpDir() string {
+	return s.dir
+}
+
 func (s *FSStore) Move(ctx context.Context, tmpFile *os.File) error {
 	m := tmp.NewFileMover(s.latestDest())
 

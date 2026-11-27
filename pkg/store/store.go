@@ -20,4 +20,6 @@ type Store interface {
 	CopyLatest(dest io.Writer) (int64, *time.Time, string, error)
 	CleanOlds(ctx context.Context) error
 	HasReads() bool
+	Name() string
+	TmpDir() string
 }

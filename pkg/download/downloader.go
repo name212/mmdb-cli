@@ -11,8 +11,18 @@ import (
 	"os"
 	"path"
 
+	"github.com/name212/govalue"
+	"github.com/name212/mmdb-cli/pkg/store"
 	"github.com/name212/mmdb-cli/pkg/store/tmp"
 	"github.com/name212/netpacket/l7/http/client"
+)
+
+const (
+	LogDownloaderAttr       = "downloader"
+	LogDownloaderPrefixAttr = LogDownloaderAttr + "_"
+
+	LogDownloaderDestAttr = LogDownloaderAttr + "dest"
+	LogDownloaderURLAttr  = LogDownloaderAttr + "url_template"
 )
 
 type Downloader struct {
@@ -48,8 +58,8 @@ func NewDownloader(u *URL, opts ...client.ClientOpt) (*Downloader, error) {
 func (d *Downloader) WithLogger(l *slog.Logger) *Downloader {
 	if l != nil {
 		l = slog.New(l.Handler()).With(
-			slog.String("url_template", d.doer.u.Template),
-			slog.Bool("mmdb-downloader", true),
+			slog.String(LogDownloaderURLAttr, d.doer.u.Template),
+			slog.Bool(LogDownloaderAttr, true),
 		)
 	}
 	d.logger = l
@@ -59,23 +69,45 @@ func (d *Downloader) WithLogger(l *slog.Logger) *Downloader {
 func (d *Downloader) DownloadFile(ctx context.Context, dest string) error {
 	destStat, err := os.Stat(dest)
 	if err == nil && destStat.IsDir() {
-		return fmt.Errorf("destination file is dir")
+		return fmt.Errorf("destination file '%s' is dir", dest)
 	}
 
 	mover := tmp.NewFileMover(dest)
-	runner, err := tmp.NewViaTmpFileRunner(
-		mover,
-		tmp.WithLogger(d.logger),
+
+	opts := []tmp.DoOpt{
 		tmp.WithName(path.Base(dest)),
 		tmp.WithTmpDir(path.Dir(dest)),
-	)
+	}
 
+	return d.download(ctx, mover, dest, opts)
+}
+
+func (d *Downloader) DownloadToStore(ctx context.Context, s store.Store) error {
+	if govalue.Nil(s) {
+		return fmt.Errorf("pass nil store to DownloadToStore")
+	}
+
+	name := s.Name()
+	dest := fmt.Sprintf("store: %s", name)
+
+	opts := []tmp.DoOpt{
+		tmp.WithName(name),
+		tmp.WithTmpDir(s.TmpDir()),
+	}
+
+	return d.download(ctx, s, dest, opts)
+}
+
+func (d *Downloader) download(ctx context.Context, mover tmp.Mover, destStr string, opts []tmp.DoOpt) error {
+	opts = append(opts, tmp.WithLogger(d.logger))
+
+	runner, err := tmp.NewViaTmpFileRunner(mover, opts...)
 	if err != nil {
 		return fmt.Errorf("cannot create tmp file runner: %w", err)
 	}
 
 	logAttrs := []any{
-		slog.String("destination", dest),
+		slog.String(LogDownloaderDestAttr, destStr),
 	}
 
 	d.log(
@@ -92,6 +124,7 @@ func (d *Downloader) DownloadFile(ctx context.Context, dest string) error {
 	}
 
 	d.log(client.LogFuncInfo, "download succeeded", logAttrs)
+
 	return nil
 }
 
