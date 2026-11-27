@@ -5,18 +5,30 @@ import (
 	"fmt"
 	"net/url"
 	"text/template"
+
+	"github.com/name212/mmdb-cli/pkg/utils/env"
 )
 
-type baseURL struct {
+const (
+	URLHeadersSeparator = ";;"
+	URLHeaderSeparator  = "="
+
+	URLTemplateEnvName = "DOWNLOADER_URL"
+	URLTokenEnvName    = "DOWNLOADER_TOKEN"
+	URLInsecureEnvName = "DOWNLOADER_INSECURE"
+	URLHeadersEnvName  = "DOWNLOADER_HEADERS"
+)
+
+var (
+	ErrEmptyEnvURL = fmt.Errorf("empty url")
+)
+
+type URL struct {
 	// URL template use {{token}} for set token
 	Template string
 	// Access token to download
 	Token    string
 	Insecure bool
-}
-
-type URL struct {
-	baseURL
 
 	// If passed add add headers to request
 	// for add token use {{token}}
@@ -25,6 +37,36 @@ type URL struct {
 	preparedUrl     *url.URL
 	preparedHeaders map[string]string
 	err             error
+}
+
+func ExtractURLFromEnvs(prefix string) (*URL, error) {
+	c := env.NewEnvsConsumer(prefix).WithMapDelimiter(URLHeadersSeparator, URLHeaderSeparator)
+
+	uStr, err := c.Str(URLTemplateEnvName, true)
+	if err != nil {
+		return nil, fmt.Errorf("%w for for downloader url with prefix '%s' %w", ErrEmptyEnvURL, prefix, err)
+	}
+
+	headers, err := c.Map(URLHeadersEnvName)
+	if err != nil {
+		return nil, fmt.Errorf("cannot extract headers for downloader url with prefix '%s': %w", prefix, err)
+	}
+
+	insecure, _ := c.Bool(URLInsecureEnvName)
+	token, _ := c.Str(URLTokenEnvName)
+
+	u := &URL{
+		Template:         uStr,
+		HeadersTemplates: headers,
+		Insecure:         insecure,
+		Token:            token,
+	}
+
+	if err := u.InitAndValidate(); err != nil {
+		return nil, fmt.Errorf("incorrect downloader url with prefix '%s': %w", prefix, err)
+	}
+
+	return u, nil
 }
 
 func (u *URL) InitAndValidate() error {

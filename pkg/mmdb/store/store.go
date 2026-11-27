@@ -54,23 +54,19 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 		client.WithClientUserAgent(UserAgent),
 	}
 
-	if params.Attempts > 0 {
+	if params.RetryAttempts > 0 {
 		retryCodes := make([]int, 0, 10)
 		retryCodes = append(retryCodes, client.RetryInternalErrorCodes...)
 		retryCodes = append(retryCodes, client.RetryBadRequestCodes...)
 		clientOpts = append(clientOpts, client.WithClientRetryAttempts(
-			params.Attempts,
-			params.RetryTimeout,
+			params.RetryAttempts,
+			params.RetrySleepAttempt,
 			retryCodes...,
 		))
 	}
 
 	if params.UserID != "" {
 		clientOpts = append(clientOpts, client.WithClientUserID(params.UserID))
-	}
-
-	if params.Insecure {
-		clientOpts = append(clientOpts, client.WithClientInsecure())
 	}
 
 	d, err := downloader.NewDownloader(params.URL, clientOpts...)

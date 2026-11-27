@@ -7,25 +7,81 @@ import (
 	"os"
 	"time"
 
-	"github.com/name212/mmdb-cli/pkg/downloader"
 	"github.com/robfig/cron/v3"
+
+	"github.com/name212/mmdb-cli/pkg/downloader"
+	"github.com/name212/mmdb-cli/pkg/utils/env"
+)
+
+const (
+	FSCronStoreParamsEnvPrefix                 = "MMDB_STORE"
+	FSCronStoreParamsDownloadCronEnvName       = "CRON_DOWNLOAD"
+	FSCronStoreParamsCleanupCronEnvName        = "CRON_CLEANUP"
+	FSCronStoreParamsDirEnvName                = "DIR"
+	FSCronStoreParamsUserIDEnvName             = "USER_ID"
+	FSCronStoreParamsDownloadAttemptsIDEnvName = "ATTEMPTS_DOWNLOAD"
+	FSCronStoreParamsDownloadSleepEnvName      = "RETRY_SLEEP_DOWNLOAD"
 )
 
 type FSCronStoreParams struct {
-	URL          *downloader.URL
-	DownloadCron CronEntry
-	CleanupCron  CronEntry
-	Logger       *slog.Logger
-	Insecure     bool
-	Dir          string
-	UserID       string
-	Attempts     int
-	RetryTimeout time.Duration
+	URL               *downloader.URL
+	DownloadCron      CronEntry
+	CleanupCron       CronEntry
+	Logger            *slog.Logger
+	Dir               string
+	UserID            string
+	RetryAttempts     int
+	RetrySleepAttempt time.Duration
+
+	prepared bool
+}
+
+func ExtractParamsFromEnvs(prefix ...string) (*FSCronStoreParams, error) {
+	ep := FSCronStoreParamsEnvPrefix
+	if len(prefix) > 0 && prefix[0] != "" {
+		ep = prefix[0]
+	}
+
+	url, err := downloader.ExtractURLFromEnvs(ep)
+	if err != nil {
+		return nil, fmt.Errorf("cannot extract mmdb download url for envs: %w", err)
+	}
+
+	res := &FSCronStoreParams{
+		URL: url,
+	}
+
+	c := env.NewEnvsConsumer(ep)
+
+	res.RetryAttempts, err = c.Int(FSCronStoreParamsDownloadAttemptsIDEnvName)
+	if err != nil {
+		return nil, fmt.Errorf("cannot extract mmdb download attempts: %w", err)
+	}
+
+	res.RetrySleepAttempt, err = c.Duration(FSCronStoreParamsDownloadSleepEnvName)
+	if err != nil {
+		return nil, fmt.Errorf("cannot extract mmdb download retry sleep: %w", err)
+	}
+
+	res.DownloadCron, _ = c.Str(FSCronStoreParamsDownloadCronEnvName)
+	res.CleanupCron, _ = c.Str(FSCronStoreParamsCleanupCronEnvName)
+	res.Dir, _ = c.Str(FSCronStoreParamsDirEnvName)
+	res.UserID, _ = c.Str(FSCronStoreParamsUserIDEnvName)
+
+	if err := res.PrepareAndValidate(); err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }
 
 func (p *FSCronStoreParams) PrepareAndValidate() error {
 	if p == nil {
 		return fmt.Errorf("mmdb.FSCronStoreParams is nil for FSCronStore")
+	}
+
+	if p.prepared {
+		return nil
 	}
 
 	var errs []error
@@ -58,12 +114,12 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 		errs = append(errs, fmt.Errorf("invalid cleanup cron '%s': %w", p.CleanupCron, err))
 	}
 
-	if p.Attempts < 0 {
-		p.Attempts = 0
+	if p.RetryAttempts < 0 {
+		p.RetryAttempts = 0
 	}
 
-	if p.Attempts > 0 && p.RetryTimeout < 1 {
-		p.RetryTimeout = 5 * time.Second
+	if p.RetryAttempts > 0 && p.RetrySleepAttempt < 1 {
+		p.RetrySleepAttempt = 5 * time.Second
 	}
 
 	if len(errs) > 0 {
@@ -75,6 +131,8 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 
 		return errors.Join(e...)
 	}
+
+	p.prepared = true
 
 	return nil
 }

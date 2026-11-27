@@ -42,6 +42,10 @@ func NewDownloader(u *URL, opts ...client.ClientOpt) (*Downloader, error) {
 		resOpts = append(resOpts, client.WithClientHeaders(u.preparedHeaders))
 	}
 
+	if u.Insecure {
+		resOpts = append(resOpts, client.WithClientInsecure())
+	}
+
 	cl, err := client.NewClientForURL(u.preparedUrl, resOpts...)
 	if err != nil {
 		return nil, err
