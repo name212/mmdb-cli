@@ -13,13 +13,17 @@ var (
 	ErrCleanupFailed = fmt.Errorf("cleanup failed")
 )
 
-type Store interface {
-	Move(ctx context.Context, tmpFile *os.File) error
+type ROStore interface {
 	LatestTime() (*time.Time, error)
 	LatestSHASum() (string, error)
 	CopyLatest(dest io.Writer) (int64, *time.Time, string, error)
+	Name() string
+}
+
+type Store interface {
+	ROStore
+	Move(ctx context.Context, tmpFile *os.File) error
 	CleanOlds(ctx context.Context) error
 	HasReads() bool
-	Name() string
 	TmpDir() string
 }
