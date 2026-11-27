@@ -48,12 +48,12 @@ const (
 )
 
 type FSStore struct {
-	m         sync.Mutex
 	cleanupMu sync.RWMutex
 
-	dir             string
+	dir  string
+	name string
+
 	appendTimestamp bool
-	name            string
 	logger          *slog.Logger
 	keepFiles       int
 

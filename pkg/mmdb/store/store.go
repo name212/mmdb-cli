@@ -1,0 +1,178 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/name212/netpacket/l7/http/client"
+	"github.com/robfig/cron/v3"
+
+	ucron "github.com/name212/mmdb-cli/pkg/cron"
+	"github.com/name212/mmdb-cli/pkg/downloader"
+	"github.com/name212/mmdb-cli/pkg/store"
+)
+
+type CronEntry = string
+
+const (
+	DefaultCleanupCron  = "0 * * * *"
+	DefaultDownloadCron = "12 4 * * *"
+	UserAgent           = "mmdb-downloader/0.0"
+
+	LogMMDBStoreAttr       = "mmdb-store"
+	LogMMDBStorePrefixAttr = LogMMDBStoreAttr + "_"
+	LogMMDBStoreErrorAttr  = LogMMDBStorePrefixAttr + "error"
+)
+
+type FSCronStore struct {
+	storeM sync.Mutex
+	*store.FSStore
+
+	d      *downloader.Downloader
+	c      *cron.Cron
+	logger *slog.Logger
+}
+
+func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStore, error) {
+	if err := params.PrepareAndValidate(); err != nil {
+		return nil, err
+	}
+
+	var l *slog.Logger
+	if params.Logger != nil {
+		l = slog.New(params.Logger.Handler()).With(
+			slog.Bool(LogMMDBStoreAttr, true),
+		)
+	}
+
+	clientOpts := []client.ClientOpt{
+		client.WithClientLogger(l),
+		client.WithClientUserAgent(UserAgent),
+	}
+
+	if params.Attempts > 0 {
+		retryCodes := make([]int, 0, 10)
+		retryCodes = append(retryCodes, client.RetryInternalErrorCodes...)
+		retryCodes = append(retryCodes, client.RetryBadRequestCodes...)
+		clientOpts = append(clientOpts, client.WithClientRetryAttempts(
+			params.Attempts,
+			params.RetryTimeout,
+			retryCodes...,
+		))
+	}
+
+	if params.UserID != "" {
+		clientOpts = append(clientOpts, client.WithClientUserID(params.UserID))
+	}
+
+	if params.Insecure {
+		clientOpts = append(clientOpts, client.WithClientInsecure())
+	}
+
+	d, err := downloader.NewDownloader(params.URL, clientOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("cannot create downloader for mmdb.FSCronStore: %w", err)
+	}
+
+	d.WithLogger(l)
+
+	s, err := store.NewFSStore(params.Dir, "mmdb")
+	if err != nil {
+		return nil, fmt.Errorf("cannot create store for mmdb.FSCronStore: %w", err)
+	}
+
+	s = s.WithAppendTime().
+		WithKeepFiles(2).
+		WithLogger(l)
+
+	res := &FSCronStore{
+		FSStore: s,
+		d:       d,
+		c: cron.New(
+			ucron.LoggerOpt(l),
+			ucron.PanicWrapperOpt(l),
+		),
+		logger: l,
+	}
+
+	_, err = res.c.AddFunc(params.CleanupCron, func() {
+		res.cleanup(ctx)
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("cannot add cleanup mmdb store job with spec '%s': %w", params.CleanupCron, err)
+	}
+
+	_, err = res.c.AddFunc(params.DownloadCron, func() {
+		_ = res.download(ctx)
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("cannot add download mmdb store job with spec '%s': %w", params.DownloadCron, err)
+	}
+
+	return res, nil
+}
+
+func (s *FSCronStore) Start(ctx context.Context) error {
+	t, err := s.LatestTime()
+	if err != nil && errors.Is(err, store.ErrNotPresent) {
+		errD := s.download(ctx)
+		if errD != nil {
+			return fmt.Errorf("cannot start mmdb store, latest mmdb file not present and cannot downloaded: %w", errD)
+		}
+	}
+
+	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
+
+	s.logInfoMMDB(
+		"mmdb store cron started",
+		slog.String(store.LogFSStoreLatestTimeAttr, store.LatestTimeFormat(t)),
+		slog.Int64(store.LogFSStoreLatestTimeUnixAttr, t.UnixNano()),
+	)
+
+	return nil
+}
+
+func (s *FSCronStore) logInfoMMDB(msg string, attrs ...any) {
+	if s.logger == nil {
+		return
+	}
+
+	s.logger.Info(msg, attrs...)
+}
+
+func (s *FSCronStore) logErrorMMDB(msg string, err error) {
+	if s.logger == nil {
+		return
+	}
+
+	s.logger.Error(msg, slog.String(LogMMDBStoreErrorAttr, err.Error()))
+}
+
+func (s *FSCronStore) download(ctx context.Context) error {
+	s.storeM.Lock()
+	defer s.storeM.Unlock()
+
+	err := s.d.DownloadToStore(ctx, s)
+	if err != nil {
+		s.logErrorMMDB("download mmdb failed", err)
+		return err
+	}
+
+	return nil
+}
+
+func (s *FSCronStore) cleanup(ctx context.Context) {
+	s.storeM.Lock()
+	defer s.storeM.Unlock()
+
+	err := s.CleanOlds(ctx)
+	if err != nil {
+		s.logErrorMMDB("cleanup mmdb store failed", err)
+	}
+}
