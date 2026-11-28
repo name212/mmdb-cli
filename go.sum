@@ -1,6 +1,6 @@
 github.com/name212/govalue v1.1.0 h1:kSdUVs21cM5bFp7RW5sWPrwQ0RzC/Xhk3f+A+dUL6TM=
 github.com/name212/govalue v1.1.0/go.mod h1:3mLA4mFb82esucQHCOIAnUjN7e7AZnRYEfxeaHLKjho=
-github.com/name212/netpacket v0.7.0 h1:VWPrMKeG5nAxSk+EzUqwTly/sLZhcByQ2HzR55DYHCs=
-github.com/name212/netpacket v0.7.0/go.mod h1:a7ZzirwnyNsNYULhxESeL256RCZqaP3DzBC71FafgZU=
+github.com/name212/netpacket v0.8.0 h1:9gc/YO8qUWI6zOWPZTh7vRuTOtKaKCx++z57dxAuz1U=
+github.com/name212/netpacket v0.8.0/go.mod h1:a7ZzirwnyNsNYULhxESeL256RCZqaP3DzBC71FafgZU=
 github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=
 github.com/robfig/cron/v3 v3.0.1/go.mod h1:eQICP3HwyT7UooqI/z+Ov+PtYAWygg1TEWWzGIFLtro=

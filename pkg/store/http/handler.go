@@ -16,6 +16,7 @@ import (
 
 const (
 	HeaderUnixTime  = "Store-Latest-Unix-Time"
+	HeaderTime      = "Store-Latest-Time"
 	HeaderSum       = "Store-Latest-Checksum"
 	HeaderStoreName = "Store-Name"
 )
@@ -77,9 +78,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		response.InternalError(w, r, zeroMsg, fmt.Errorf("%s", zeroMsg))
 	}
 
-	headers := h.baseHeaders(t)
+	headers := response.HeadersWithContentType(content.TypeBytes, h.baseHeaders(t))
 	headers[HeaderSum] = sum
-	headers[content.ContentTypeHeader] = "application/octet-stream"
 
 	response.OK(w, r, buf.Bytes(), headers)
 }
@@ -88,6 +88,7 @@ func (h *Handler) baseHeaders(t *time.Time) response.Headers {
 	return response.Headers{
 		HeaderUnixTime:  fmt.Sprintf("%d", t.UnixNano()),
 		HeaderStoreName: h.name,
+		HeaderTime:      t.Format(time.RFC3339Nano),
 	}
 }
 
@@ -98,7 +99,12 @@ func (h *Handler) handleErr(w http.ResponseWriter, r *http.Request, err error, t
 			return true
 		}
 
-		response.InternalError(w, r, "cannot accept store", err)
+		response.InternalError(
+			w,
+			r,
+			"cannot accept store",
+			fmt.Errorf("store '%s' error: %w", h.name, err),
+		)
 		return true
 	}
 
