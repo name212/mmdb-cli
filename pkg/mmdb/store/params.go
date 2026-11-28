@@ -21,6 +21,9 @@ const (
 	FSCronStoreParamsUserIDEnvName             = "USER_ID"
 	FSCronStoreParamsDownloadAttemptsIDEnvName = "ATTEMPTS_DOWNLOAD"
 	FSCronStoreParamsDownloadSleepEnvName      = "RETRY_SLEEP_DOWNLOAD"
+
+	DefaultCleanupCron  = "0 * * * *"
+	DefaultDownloadCron = "12 4 * * *"
 )
 
 type FSCronStoreParams struct {
@@ -99,11 +102,11 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 	}
 
 	if p.CleanupCron == "" {
-		p.CleanupCron = "0 * * * *"
+		p.CleanupCron = DefaultCleanupCron
 	}
 
 	if p.DownloadCron == "" {
-		p.DownloadCron = "12 4 * * *"
+		p.DownloadCron = DefaultDownloadCron
 	}
 
 	if _, err := cron.ParseStandard(p.DownloadCron); err != nil {

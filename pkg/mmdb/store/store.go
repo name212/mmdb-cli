@@ -19,8 +19,6 @@ import (
 type CronEntry = string
 
 const (
-	DefaultCleanupCron  = "0 * * * *"
-	DefaultDownloadCron = "12 4 * * *"
 	UserAgent           = "mmdb-downloader/0.0"
 
 	LogMMDBStoreAttr       = "mmdb-store"
@@ -31,6 +29,9 @@ const (
 type FSCronStore struct {
 	storeM sync.Mutex
 	*store.FSStore
+	
+	startM sync.Mutex
+	started bool
 
 	d      *downloader.Downloader
 	c      *cron.Cron
@@ -115,6 +116,13 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 }
 
 func (s *FSCronStore) Start(ctx context.Context) error {
+	s.startM.Lock()
+	defer s.startM.Unlock()
+
+	if s.started {
+		return nil
+	}
+
 	t, err := s.LatestTime()
 	if err != nil && errors.Is(err, store.ErrNotPresent) {
 		errD := s.download(ctx)
@@ -124,6 +132,8 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 	}
 
 	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
+
+	s.started = true
 
 	s.logInfoMMDB(
 		"mmdb store cron started",

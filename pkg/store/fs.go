@@ -19,12 +19,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/name212/govalue"
 	"github.com/name212/mmdb-cli/pkg/store/tmp"
 
 	"github.com/name212/netpacket/l7/http/client"
 )
 
 var _ Store = &FSStore{}
+
+type ctxUnixTimeKey string
 
 const (
 	FSStoreTimeSeparator = "."
@@ -45,6 +48,8 @@ const (
 	LogFSStoreCleanupWillDeleteAttr      = LogFSStoreCleanupAttr + "will_delete_path"
 	LogFSStoreCleanupNotDeletedCountAttr = LogFSStoreCleanupAttr + "not_deleted_count"
 	LogFSStoreCleanupNeedKeptFilesAttr   = LogFSStoreCleanupAttr + "need_kept_files"
+
+	ctxUnixTimeKeyName ctxUnixTimeKey = "fs-store-unix-time"
 )
 
 type FSStore struct {
@@ -70,7 +75,7 @@ func NewFSStore(dir string, name ...string) (*FSStore, error) {
 		n = name[0]
 	}
 
-	reStr := fmt.Sprintf("^[0-9]+\\%s%s$", FSStoreTimeSeparator, n)
+	reStr := fmt.Sprintf("^[0-9]+\\%s%s$", FSStoreTimeSeparator, regexp.QuoteMeta(n))
 
 	re, err := regexp.Compile(reStr)
 	if err != nil {
@@ -137,7 +142,7 @@ func (s *FSStore) TmpDir() string {
 }
 
 func (s *FSStore) Move(ctx context.Context, tmpFile *os.File) error {
-	m := tmp.NewFileMover(s.latestDest())
+	m := tmp.NewFileMover(s.latestDest(ctx))
 
 	s.cleanupMu.RLock()
 	defer s.cleanupMu.RUnlock()
@@ -422,12 +427,22 @@ func (s *FSStore) doClean(_ context.Context) error {
 	return nil
 }
 
-func (s *FSStore) latestDest() string {
-	if s.appendTimestamp {
-		return fmt.Sprintf("%d%s%s", time.Now().UnixNano(), FSStoreTimeSeparator, s.fullPath)
+func (s *FSStore) latestDest(ctx context.Context) string {
+	if ! s.appendTimestamp {
+		return s.fullPath
 	}
 
-	return s.fullPath
+	timeToPath := time.Now().UnixNano()
+
+	timeAny := ctx.Value(ctxUnixTimeKeyName)
+	if govalue.NotNil(timeAny) {
+		timeInt, ok := timeAny.(int64)
+		if ok {
+			timeToPath = timeInt
+		}
+	}
+
+	return fmt.Sprintf("%d%s%s", timeToPath, FSStoreTimeSeparator, s.fullPath)
 }
 
 func (s *FSStore) findLatest() ([]string, string, string, error) {
@@ -528,4 +543,8 @@ func (s *FSStore) log(c client.LogFuncConsumer, msg string, attrs ...any) {
 
 func extractTimestamp(n string) string {
 	return strings.Split(n, FSStoreTimeSeparator)[0]
+}
+
+func SetCtxUnixTime(parent context.Context, t int64) context.Context {
+	return context.WithValue(parent, ctxUnixTimeKeyName, t)
 }

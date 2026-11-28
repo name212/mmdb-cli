@@ -1,12 +1,15 @@
 package env
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var ErrNotAppendToResultSlice = fmt.Errorf("will not append")
 
 type ConsumerFunc func(string) string
 
@@ -101,6 +104,72 @@ func (c *EnvsConsumer) Duration(name string, required ...bool) (time.Duration, e
 	}
 
 	return v, nil
+}
+
+func (c *EnvsConsumer) Slice[T any](name string, parser func(string) (T, error), required ...bool) ([]T, error) {
+	name = c.fullName(name)
+
+	if parser == nil {
+		return nil, fmt.Errorf("parser not passed for %s", name)
+	}
+
+	if c.entryDelim == "" {
+		return nil, fmt.Errorf("entries delimiter not passed for %s", name)
+	}
+
+	res := make([]T, 0)
+
+	envStr, err := c.consumeFull(name, required)
+	if err != nil {
+		return nil, err
+	}
+
+	if envStr == "" {
+		return res, nil
+	}
+
+	for indx, entry := range strings.Split(envStr, c.entryDelim) {
+		v, err := parser(entry)
+		if err != nil {
+			if errors.Is(err, ErrNotAppendToResultSlice) {
+				continue
+			}
+			return nil, fmt.Errorf("entry %d cannot parsed for %s: %w", indx, name, err)
+		}
+
+		res = append(res, v)
+	}
+
+	return res, nil
+}
+
+func dummyStringParser(v string) (string, error) {
+	return v, nil
+}
+
+func trimStringParser(v string) (string, error) {
+	t := strings.TrimSpace(v)
+	if t == "" {
+		return "", ErrNotAppendToResultSlice
+	}
+
+	return t, nil
+}
+
+func (c *EnvsConsumer) StringSlice(name string, required ...bool) ([]string, error) {
+	return c.Slice(name, dummyStringParser, required...)
+}
+func (c *EnvsConsumer) StringSliceTrimmed(name string, required ...bool) ([]string, error) {
+	res, err := c.Slice(name, trimStringParser, required...)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(res) == 0 && (len(required) > 0 && required[0]) {
+		return nil, fmt.Errorf("got empty strings slice for %s and it is required", c.fullName(name))
+	}
+
+	return res, nil
 }
 
 func (c *EnvsConsumer) Map(name string, required ...bool) (map[string]string, error) {
