@@ -35,7 +35,7 @@ func (f ActionFun) Do(ctx context.Context) (Copier, error) {
 type DoOpts struct {
 	logger *slog.Logger
 	tmpDir string
-	name string
+	name   string
 }
 
 type DoOpt func(o *DoOpts)
@@ -110,7 +110,6 @@ func (r *ViaTmpFileRunner) Do(ctx context.Context, action Action) error {
 		if err := os.Remove(tmpFileName); err != nil && !errors.Is(err, os.ErrNotExist) {
 			r.warn("cannot remove temp file", err, tmpFileName)
 		}
-
 	}()
 
 	if err := tmpFile.Truncate(0); err != nil {

@@ -126,10 +126,8 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 	}
 
 	if len(errs) > 0 {
-		e := []error{
-			fmt.Errorf("invalid mmdb.FSCronStoreParams"),
-		}
-
+		e := make([]error, 0, len(errs)+1)
+		e = append(e, fmt.Errorf("invalid mmdb.FSCronStoreParams"))
 		e = append(e, errs...)
 
 		return errors.Join(e...)

@@ -49,8 +49,6 @@ type FSCronStore struct {
 	c         *cron.Cron
 	logger    *slog.Logger
 
-	mmdbLatest int64
-
 	tmpDir string
 }
 

@@ -43,19 +43,15 @@ func LoggerOpt(l *slog.Logger) cron.Option {
 
 func keyValueAttrs(attrs []any) []any {
 	l := len(attrs)
-	
+
 	if l == 0 {
 		return nil
 	}
 
-	res := make([]any, 0, l / 2)
+	res := make([]any, 0, l/2)
 
 	i := 0
-	for {
-		if i >= l {
-			break
-		}
-
+	for i >= l {
 		k := fmt.Sprintf("%v", attrs[i])
 		i++
 
@@ -63,13 +59,13 @@ func keyValueAttrs(attrs []any) []any {
 			res = append(res, slog.String(k, ""))
 			break
 		}
-		
+
 		i++
 
 		res = append(
-			res, 
+			res,
 			slog.String(
-				k, 
+				k,
 				fmt.Sprintf("%v", attrs[i]),
 			),
 		)

@@ -34,7 +34,7 @@ type URL struct {
 	// for add token use {{token}}
 	HeadersTemplates map[string]string
 
-	preparedUrl     *url.URL
+	preparedURL     *url.URL
 	preparedHeaders map[string]string
 	err             error
 }
@@ -74,7 +74,7 @@ func (u *URL) InitAndValidate() error {
 		return u.err
 	}
 
-	if u.preparedUrl != nil && u.preparedHeaders != nil {
+	if u.preparedURL != nil && u.preparedHeaders != nil {
 		return nil
 	}
 
@@ -112,7 +112,7 @@ func (u *URL) InitAndValidate() error {
 		headers[k] = v
 	}
 
-	u.preparedUrl = parsedURL
+	u.preparedURL = parsedURL
 	u.preparedHeaders = headers
 
 	return nil

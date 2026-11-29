@@ -12,9 +12,10 @@ import (
 	"path"
 
 	"github.com/name212/govalue"
+	"github.com/name212/netpacket/l7/http/client"
+
 	"github.com/name212/mmdb-cli/pkg/store"
 	"github.com/name212/mmdb-cli/pkg/store/tmp"
-	"github.com/name212/netpacket/l7/http/client"
 )
 
 const (
@@ -46,7 +47,7 @@ func NewDownloader(u *URL, opts ...client.ClientOpt) (*Downloader, error) {
 		resOpts = append(resOpts, client.WithClientInsecure())
 	}
 
-	cl, err := client.NewClientForURL(u.preparedUrl, resOpts...)
+	cl, err := client.NewClientForURL(u.preparedURL, resOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +163,7 @@ type requestDoer struct {
 }
 
 func (r *requestDoer) Do(ctx context.Context) (tmp.Copier, error) {
-	path := client.GetFullPathFromURL(r.u.preparedUrl)
+	path := client.GetFullPathFromURL(r.u.preparedURL)
 	b, err := r.cl.Get(ctx, path)
 
 	body := &responseBody{

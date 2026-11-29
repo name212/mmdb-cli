@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/name212/govalue"
-	"github.com/name212/mmdb-cli/pkg/store/tmp"
-
 	"github.com/name212/netpacket/l7/http/client"
+
+	"github.com/name212/mmdb-cli/pkg/store/tmp"
 )
 
 var _ Store = &FSStore{}
@@ -91,10 +91,8 @@ func NewFSStore(dir string, name ...string) (*FSStore, error) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("cannot create dir '%s' for FSStore: %w", dir, err)
 		}
-	} else {
-		if !s.IsDir() {
-			return nil, fmt.Errorf("dir '%s' for FSStore is not dir", dir)
-		}
+	} else if !s.IsDir() {
+		return nil, fmt.Errorf("dir '%s' for FSStore is not dir", dir)
 	}
 
 	return &FSStore{
@@ -428,7 +426,7 @@ func (s *FSStore) doClean(_ context.Context) error {
 }
 
 func (s *FSStore) latestDest(ctx context.Context) string {
-	if ! s.appendTimestamp {
+	if !s.appendTimestamp {
 		return s.fullPath
 	}
 

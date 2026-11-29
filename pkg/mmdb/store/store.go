@@ -19,9 +19,9 @@ import (
 type CronEntry = string
 
 const (
-	UserAgent           = "mmdb-downloader/0.0"
+	UserAgent = "mmdb-downloader/0.0"
 
-	LogMMDBStoreAttr       = "mmdb-store"
+	LogMMDBStoreAttr       = "mmdb_store"
 	LogMMDBStorePrefixAttr = LogMMDBStoreAttr + "_"
 	LogMMDBStoreErrorAttr  = LogMMDBStorePrefixAttr + "error"
 )
@@ -29,8 +29,8 @@ const (
 type FSCronStore struct {
 	storeM sync.Mutex
 	*store.FSStore
-	
-	startM sync.Mutex
+
+	startM  sync.Mutex
 	started bool
 
 	d      *downloader.Downloader

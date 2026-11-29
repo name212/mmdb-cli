@@ -61,7 +61,7 @@ func LatestTime(path, latestTimeStr string) (*time.Time, error) {
 func LatestTimeWithReads(path, latestTimeStr string, reads *atomic.Int64) (*time.Time, error) {
 	if latestTimeStr == "" {
 		reads.Add(1)
-		
+
 		stat, err := StatFile(path)
 
 		reads.Add(-1)
