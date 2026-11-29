@@ -31,3 +31,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+.bin/
+.build/
+.release/
+.tmp-go-tests/
+*.tst.res
