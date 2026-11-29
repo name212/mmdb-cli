@@ -104,7 +104,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MM
 
 	_, err = res.c.AddFunc(params.ConvertCron, func() {
 		_, err := res.convert(ctx)
-		res.logErrorMMDB("cron convert failed", err)
+		res.logError("cron convert failed", err)
 	})
 
 	if err != nil {
@@ -126,7 +126,7 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		return fmt.Errorf("cannot start nft store, mmdb store was not started: %w", err)
 	}
 
-	t, err := s.convert(ctx);
+	t, err := s.convert(ctx)
 
 	if err != nil {
 		return fmt.Errorf("cannot start nft store, convert before start failed: %w", err)
@@ -134,7 +134,7 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 
 	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
 
-	s.logInfoMMDB(
+	s.logInfo(
 		"nft store cron started",
 		slog.String(store.LogFSStoreLatestTimeAttr, store.LatestTimeFormat(t)),
 		slog.Int64(store.LogFSStoreLatestTimeUnixAttr, t.UnixNano()),
@@ -143,7 +143,17 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 	return nil
 }
 
-func (s *FSCronStore) logInfoMMDB(msg string, attrs ...any) {
+func (s *FSCronStore) GetCountryStore(country string) (store.ROStore, bool) {
+	country = strings.ToUpper(country)
+	res, ok := s.stores[country]
+	if ok {
+		return res, true
+	}
+
+	return nil, false
+}
+
+func (s *FSCronStore) logInfo(msg string, attrs ...any) {
 	if s.logger == nil {
 		return
 	}
@@ -151,7 +161,7 @@ func (s *FSCronStore) logInfoMMDB(msg string, attrs ...any) {
 	s.logger.Info(msg, attrs...)
 }
 
-func (s *FSCronStore) logErrorMMDB(msg string, err error) {
+func (s *FSCronStore) logError(msg string, err error) {
 	if s.logger == nil {
 		return
 	}
@@ -188,7 +198,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 	latestTimeAttr := slog.String(store.LogFSStoreLatestTimeAttr, store.LatestTimeFormat(mmdbLatestTime))
 
 	if len(toConvert) == 0 {
-		s.logInfoMMDB(
+		s.logInfo(
 			"all countries converted to latest mmdb",
 			latestTimeAttr,
 			latestUnixAttr,
@@ -199,7 +209,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 
 	countriesAttr := slog.String(LogNftBStoreCountriesAttr, strings.Join(toConvertCountries, ","))
 
-	s.logInfoMMDB(
+	s.logInfo(
 		"start converted to latest mmdb",
 		latestTimeAttr,
 		latestUnixAttr,
@@ -218,12 +228,12 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 	defer func() {
 		if err := mmdbFile.Close(); err != nil {
 			if !errors.Is(err, os.ErrClosed) {
-				s.logErrorMMDB(fmt.Sprintf("cannot close tmp mmdb file '%s'", mmdbTmpPath), err)
+				s.logError(fmt.Sprintf("cannot close tmp mmdb file '%s'", mmdbTmpPath), err)
 			}
 			return
 		} else {
 			if err := os.Remove(mmdbTmpPath); err != nil && errors.Is(err, os.ErrNotExist) {
-				s.logErrorMMDB(fmt.Sprintf("cannot remove tmp mmdb file '%s'", mmdbTmpPath), err)
+				s.logError(fmt.Sprintf("cannot remove tmp mmdb file '%s'", mmdbTmpPath), err)
 				return
 			}
 		}
@@ -245,12 +255,12 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 
 	defer func() {
 		if err := db.Close(); err != nil {
-			s.logErrorMMDB("cannot close mmdb database", err)
+			s.logError("cannot close mmdb database", err)
 		}
 	}()
 
 	writer := newNftWriter(s.tmpDir, toConvertCountries)
-	defer writer.close(s.logErrorMMDB)
+	defer writer.close(s.logError)
 
 	if err := writer.init(); err != nil {
 		return nil, err
@@ -278,7 +288,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 		return nil, fmt.Errorf("cannot finalize nft writer: %w", err)
 	}
 
-	s.logInfoMMDB(
+	s.logInfo(
 		"end converted to latest mmdb",
 		latestTimeAttr,
 		latestUnixAttr,
@@ -294,7 +304,7 @@ func (s *FSCronStore) cleanup(ctx context.Context) {
 
 	for c, cStore := range s.stores {
 		if err := cStore.CleanOlds(ctx); err != nil {
-			s.logErrorMMDB(
+			s.logError(
 				fmt.Sprintf("cannot cleanup nft store for country '%s'", c),
 				err,
 			)
