@@ -22,7 +22,8 @@ const (
 	FSCronStoreParamsDirEnvName         = "DIR"
 	FSCronStoreParamsCountriesEnvName   = "COUNTRIES"
 
-	DefaultConvertCron CronEntry = "15 4 * * *"
+	DefaultConvertV4Cron CronEntry = "15 4 * * *"
+	DefaultConvertV6Cron CronEntry = "17 4 * * *"
 	DefaultCleanupCron CronEntry = "0 9 * * *"
 )
 
@@ -36,15 +37,15 @@ type FSCronStoreParams struct {
 	prepared bool
 }
 
-func ExtractParamsFromEnvs(prefix ...string) (*FSCronStoreParams, error) {
+func ExtractParamsFromEnvs(logger *slog.Logger, prefix ...string) (*FSCronStoreParams, error) {
 	ep := FSCronStoreParamsEnvPrefix
 	if len(prefix) > 0 && prefix[0] != "" {
-		ep = prefix[0]
+		ep = prefix[0] + "_" + ep
 	}
 
 	res := &FSCronStoreParams{}
 
-	c := env.NewEnvsConsumer(ep)
+	c := env.NewEnvsConsumer(ep).WithMapDelimiter(",", "")
 
 	var err error
 
@@ -55,7 +56,9 @@ func ExtractParamsFromEnvs(prefix ...string) (*FSCronStoreParams, error) {
 
 	res.ConvertCron, _ = c.Str(FSCronStoreParamsConvertCronEnvName)
 	res.CleanupCron, _ = c.Str(FSCronStoreParamsCleanupCronEnvName)
+
 	res.Dir, _ = c.Str(FSCronStoreParamsDirEnvName)
+	res.Logger = logger
 
 	if err := res.PrepareAndValidate(); err != nil {
 		return nil, err
@@ -84,7 +87,7 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 	}
 
 	if p.ConvertCron == "" {
-		p.ConvertCron = DefaultConvertCron
+		p.ConvertCron = DefaultConvertV4Cron
 	}
 
 	if _, err := cron.ParseStandard(p.ConvertCron); err != nil {
@@ -109,11 +112,15 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 
 	countries := make([]string, 0, len(p.Countries))
 	for _, c := range p.Countries {
-		countries = append(countries, strings.ToUpper(c))
+		countries = append(countries, countyPreparator(c))
 	}
 	p.Countries = countries
 
 	p.prepared = true
 
 	return nil
+}
+
+func countyPreparator(c string) string {
+	return strings.ToUpper(c)
 }

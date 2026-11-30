@@ -92,7 +92,7 @@ func (d *Downloader) DownloadToStore(ctx context.Context, s store.Store) error {
 		return fmt.Errorf("pass nil store to DownloadToStore")
 	}
 
-	name := s.Name()
+	name := "__" + s.Name()
 	dest := fmt.Sprintf("store: %s", name)
 
 	opts := []tmp.DoOpt{
@@ -164,6 +164,7 @@ type requestDoer struct {
 
 func (r *requestDoer) Do(ctx context.Context) (tmp.Copier, error) {
 	path := client.GetFullPathFromURL(r.u.preparedURL)
+
 	b, err := r.cl.Get(ctx, path)
 
 	body := &responseBody{

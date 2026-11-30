@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"os"
 	"path"
 	"strings"
@@ -28,12 +27,21 @@ type CronEntry = string
 const (
 	UserAgent = "mmdb-downloader/0.0"
 
-	LogNftStoreAttr           = "nft_store"
-	LogNftStorePrefixAttr     = LogNftStoreAttr + "_"
-	LogNftBStoreErrorAttr     = LogNftStorePrefixAttr + "error"
-	LogNftBStoreCountriesAttr = LogNftStorePrefixAttr + "countries"
+	LogNftStoreAttr            = "nft_store"
+	LogNftStorePrefixAttr      = LogNftStoreAttr + "_"
+	LogNftBStoreErrorAttr      = LogNftStorePrefixAttr + "error"
+	LogNftBStoreCountriesAttr  = LogNftStorePrefixAttr + "countries"
+	LogNftStoreCronConvertAttr = LogNftStorePrefixAttr + "cron_convert"
+	LogNftStoreCronCleanupAttr = LogNftStorePrefixAttr + "cron_cleanup"
+	LogNftStoreIPVersionAttr   = LogNftStorePrefixAttr + "ip_version"
 
-	NftSetTablePlaceholder = "NTF_TABLE_IP_SET"
+	LogNftStoreStatPrefixAttr            = LogNftStorePrefixAttr + "stat_"
+	LogNftStoreStatProcessedAttr         = LogNftStoreStatPrefixAttr + "processed_mmdb_entries"
+	LogNftStoreStatNotMatchIPVersionAttr = LogNftStoreStatPrefixAttr + "not_match_ip_version"
+	LogNftStoreStatNotMatchCountryAttr   = LogNftStoreStatPrefixAttr + "not_match_country"
+	LogNftStoreStatCountryAttr           = LogNftStoreStatPrefixAttr + "country"
+	LogNftStoreStatCountryWrittenAttr    = LogNftStoreStatPrefixAttr + "written"
+	LogNftStoreStatSkippedAttr           = LogNftStoreStatPrefixAttr + "skipped"
 )
 
 type MMDBStore interface {
@@ -52,28 +60,39 @@ type FSCronStore struct {
 	c         *cron.Cron
 	logger    *slog.Logger
 
+	params *FSCronStoreParams
+
+	version IPVersion
+
 	tmpDir string
 }
 
-func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MMDBStore) (*FSCronStore, error) {
+func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MMDBStore, forVersion IPVersion) (*FSCronStore, error) {
 	if err := params.PrepareAndValidate(); err != nil {
 		return nil, err
+	}
+
+	if forVersion != ipv4 && forVersion != ipv6 {
+		return nil, fmt.Errorf("incorrect ip version. use IPv4Version() or IPv6Version()")
 	}
 
 	if govalue.Nil(mmdbStore) {
 		return nil, fmt.Errorf("passed nil mmdb store to nft.NewFSCronStore")
 	}
 
+	versionName := forVersion.Name()
+
 	var l *slog.Logger
 	if params.Logger != nil {
 		l = slog.New(params.Logger.Handler()).With(
 			slog.Bool(LogNftStoreAttr, true),
+			slog.String(LogNftStoreIPVersionAttr, versionName),
 		)
 	}
 
 	stores := make(map[string]*store.FSStore, len(params.Countries))
 	for _, c := range params.Countries {
-		s, err := store.NewFSStore(params.Dir, fmt.Sprintf("%s.nft", c))
+		s, err := store.NewFSStore(params.Dir, fmt.Sprintf("%s.%s.nft", c, versionName))
 		if err != nil {
 			return nil, fmt.Errorf("cannot nft create FSCronStore for country '%s': %w", c, err)
 		}
@@ -91,8 +110,10 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MM
 			ucron.LoggerOpt(l),
 			ucron.PanicWrapperOpt(l),
 		),
-		logger: l,
-		tmpDir: params.Dir,
+		logger:  l,
+		tmpDir:  params.Dir,
+		params:  params,
+		version: forVersion,
 	}
 
 	_, err := res.c.AddFunc(params.CleanupCron, func() {
@@ -139,13 +160,15 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		"nft store cron started",
 		slog.String(store.LogFSStoreLatestTimeAttr, store.LatestTimeFormat(t)),
 		slog.Int64(store.LogFSStoreLatestTimeUnixAttr, t.UnixNano()),
+		slog.String(LogNftStoreCronConvertAttr, s.params.ConvertCron),
+		slog.String(LogNftStoreCronCleanupAttr, s.params.CleanupCron),
 	)
 
 	return nil
 }
 
 func (s *FSCronStore) GetCountryStore(country string) (store.ROStore, bool) {
-	country = strings.ToUpper(country)
+	country = countyPreparator(country)
 	res, ok := s.stores[country]
 	if ok {
 		return res, true
@@ -186,9 +209,14 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 
 	for c, cStore := range s.stores {
 		cStoreTime, err := cStore.LatestTime()
-		if err != nil {
+		if err != nil && !store.IsNotPresent(err) {
 			return nil, fmt.Errorf("cannot extract nft latest time for country '%s': %w", c, err)
 		}
+
+		if cStoreTime == nil {
+			cStoreTime = &time.Time{}
+		}
+
 		if mmdbLatestUnix != cStoreTime.UnixNano() {
 			toConvert[c] = cStore
 			toConvertCountries = append(toConvertCountries, c)
@@ -205,7 +233,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 			latestUnixAttr,
 		)
 
-		return nil, nil
+		return mmdbLatestTime, nil
 	}
 
 	countriesAttr := slog.String(LogNftBStoreCountriesAttr, strings.Join(toConvertCountries, ","))
@@ -230,13 +258,12 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 		if err := mmdbFile.Close(); err != nil {
 			if !errors.Is(err, os.ErrClosed) {
 				s.logError(fmt.Sprintf("cannot close tmp mmdb file '%s'", mmdbTmpPath), err)
-			}
-			return
-		} else {
-			if err := os.Remove(mmdbTmpPath); err != nil && errors.Is(err, os.ErrNotExist) {
-				s.logError(fmt.Sprintf("cannot remove tmp mmdb file '%s'", mmdbTmpPath), err)
 				return
 			}
+		}
+		if err := os.Remove(mmdbTmpPath); err != nil && errors.Is(err, os.ErrNotExist) {
+			s.logError(fmt.Sprintf("cannot remove tmp mmdb file '%s'", mmdbTmpPath), err)
+			return
 		}
 	}()
 
@@ -260,7 +287,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 		}
 	}()
 
-	writer := newNftWriter(s.tmpDir, toConvertCountries)
+	writer := newNftWriter(s.version, s.tmpDir, toConvertCountries)
 	defer writer.close(s.logError)
 
 	if err := writer.init(); err != nil {
@@ -269,20 +296,43 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 
 	networks := db.Networks(mmdb.SkipEmptyValues())
 
-	record := mmdbRecord{}
+	decoder := newDecoder()
 
 	i := -1
 	for n := range networks {
 		i++
-		err := n.Decode(&record)
-		if err != nil {
-			return nil, fmt.Errorf("cannot decode network record from mmdb base on index %d: %w", i, err)
+
+		if i%50000 == 0 {
+			s.logInfo("processed mmdb entries", slog.Int(LogNftStoreStatProcessedAttr, i))
+		}
+
+		if err := decoder.next(i, &n); err != nil {
+			return nil, err
 		}
 
 		p := n.Prefix()
-		if err := writer.writePrefix(&p, record.Country.ISOCode); err != nil {
+		if err := writer.writePrefix(&p, decoder.curCountry()); err != nil {
 			return nil, err
 		}
+	}
+
+	writtenAll, skipped := writer.stats.skippedAndWritten(i)
+
+	s.logInfo(
+		"all mmdb entries",
+		slog.Int(LogNftStoreStatProcessedAttr, i),
+		slog.Int(LogNftStoreStatNotMatchIPVersionAttr, writer.stats.notMatchIPVersion),
+		slog.Int(LogNftStoreStatNotMatchCountryAttr, writer.stats.notMatchCountry),
+		slog.Int(LogNftStoreStatSkippedAttr, skipped),
+		slog.Int(LogNftStoreStatCountryWrittenAttr, writtenAll),
+	)
+
+	for c, count := range writer.stats.written {
+		s.logInfo(
+			"processed all mmdb entries, written for country",
+			slog.String(LogNftStoreStatCountryAttr, c),
+			slog.Int(LogNftStoreStatCountryWrittenAttr, count),
+		)
 	}
 
 	if err := writer.finish(ctx, mmdbLatestUnix, toConvert); err != nil {
@@ -296,7 +346,7 @@ func (s *FSCronStore) convert(ctx context.Context) (*time.Time, error) {
 		slog.String(LogNftBStoreCountriesAttr, strings.Join(toConvertCountries, ",")),
 	)
 
-	return nil, nil
+	return mmdbLatestTime, nil
 }
 
 func (s *FSCronStore) cleanup(ctx context.Context) {
@@ -311,145 +361,4 @@ func (s *FSCronStore) cleanup(ctx context.Context) {
 			)
 		}
 	}
-}
-
-type nftWriter struct {
-	tmps         map[string]*os.File
-	now          int64
-	tmpDir       string
-	writtenFirst map[string]struct{}
-}
-
-func newNftWriter(tmpDir string, countries []string) *nftWriter {
-	tmps := make(map[string]*os.File, len(countries))
-
-	for _, c := range countries {
-		tmps[c] = nil
-	}
-
-	return &nftWriter{
-		now:          time.Now().UnixNano(),
-		tmpDir:       tmpDir,
-		tmps:         tmps,
-		writtenFirst: make(map[string]struct{}),
-	}
-}
-
-func (w *nftWriter) init() error {
-	for c := range w.tmps {
-		cTmpPath := path.Join(w.tmpDir, fmt.Sprintf("__tmp_nft_dest.%s.%d", c, w.now))
-		cTmp, err := os.OpenFile(cTmpPath, os.O_CREATE|os.O_RDWR, 0o600)
-		if err != nil {
-			return fmt.Errorf("cannot open tmp nft file for country '%s' path '%s': %w", c, cTmpPath, err)
-		}
-
-		w.tmps[c] = cTmp
-	}
-
-	headerStr := fmt.Sprintf(`flush set inet filter %s
-add element inet filter %s {
-`, NftSetTablePlaceholder, NftSetTablePlaceholder)
-
-	header := []byte(headerStr)
-
-	for c, tmp := range w.tmps {
-		_, err := tmp.Write(header)
-		if err != nil {
-			return fmt.Errorf("cannot write nft table set header for country '%s' to '%s': %w", c, tmp.Name(), err)
-		}
-	}
-
-	return nil
-}
-
-func (w *nftWriter) writePrefix(p *netip.Prefix, country string) error {
-	addr := p.Addr()
-	if !addr.Is4() {
-		return nil
-	}
-
-	f, ok := w.tmps[country]
-	if !ok {
-		return nil
-	}
-
-	pStr := p.String()
-
-	var toWrite string
-	if _, ok := w.writtenFirst[country]; ok {
-		toWrite = fmt.Sprintf(",\n  %s", pStr)
-	} else {
-		w.writtenFirst[country] = struct{}{}
-		toWrite = fmt.Sprintf("  %s", pStr)
-	}
-
-	_, err := f.Write([]byte(toWrite))
-	if err != nil {
-		return fmt.Errorf("cannot write prefix '%s' to country '%s' to file '%s': %w", pStr, country, f.Name(), err)
-	}
-
-	return nil
-}
-
-func (w *nftWriter) close(logger func(msg string, err error)) {
-	for c, cTmp := range w.tmps {
-		if cTmp == nil {
-			continue
-		}
-
-		cTmpName := cTmp.Name()
-		if err := cTmp.Close(); err != nil {
-			if !errors.Is(err, os.ErrClosed) {
-				logger(
-					fmt.Sprintf(
-						"cannot close tmp nft file '%s' for country '%s'",
-						cTmpName,
-						c,
-					),
-					err,
-				)
-			}
-			continue
-		}
-
-		if err := os.Remove(cTmpName); err != nil && errors.Is(err, os.ErrNotExist) {
-			logger(
-				fmt.Sprintf("cannot remove tmp nft file '%s' for country '%s'",
-					cTmpName,
-					c,
-				),
-				err,
-			)
-		}
-	}
-}
-
-func (w *nftWriter) finish(ctx context.Context, unixTime int64, stores map[string]*store.FSStore) error {
-	suffix := []byte("\n}\n")
-	for c, tmp := range w.tmps {
-		if _, err := tmp.Write(suffix); err != nil {
-			return fmt.Errorf("cannot write file end for country '%s' to file '%s': %w", c, tmp.Name(), err)
-		}
-	}
-
-	moveCtx := store.SetCtxUnixTime(ctx, unixTime)
-
-	for c, cStore := range stores {
-		tmp, ok := w.tmps[c]
-		if !ok {
-			return fmt.Errorf("tmp file not found for store country '%s'", c)
-		}
-
-		if err := cStore.Move(moveCtx, tmp); err != nil {
-			return fmt.Errorf("cannot move nft tmp for country '%s': %w", c, err)
-		}
-	}
-
-	return nil
-}
-
-type mmdbRecord struct {
-	Country struct {
-		ISOCode string `maxminddb:"iso_code"`
-	} `maxminddb:"country"`
 }

@@ -149,7 +149,7 @@ func (r *ViaTmpFileRunner) Do(ctx context.Context, action Action) error {
 	}
 
 	if err := r.mover.Move(ctx, tmpFile); err != nil {
-		return fmt.Errorf("cannot moe tmp file '%s': %w", tmpFileName, err)
+		return fmt.Errorf("cannot move tmp file '%s': %w", tmpFileName, err)
 	}
 
 	return nil
