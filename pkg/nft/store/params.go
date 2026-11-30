@@ -22,8 +22,7 @@ const (
 	FSCronStoreParamsDirEnvName         = "DIR"
 	FSCronStoreParamsCountriesEnvName   = "COUNTRIES"
 
-	DefaultConvertV4Cron CronEntry = "15 4 * * *"
-	DefaultConvertV6Cron CronEntry = "17 4 * * *"
+	DefaultConvertCron CronEntry = "15 4 * * *"
 	DefaultCleanupCron CronEntry = "0 * * * *"
 )
 
@@ -87,7 +86,7 @@ func (p *FSCronStoreParams) PrepareAndValidate() error {
 	}
 
 	if p.ConvertCron == "" {
-		p.ConvertCron = DefaultConvertV4Cron
+		p.ConvertCron = DefaultConvertCron
 	}
 
 	if _, err := cron.ParseStandard(p.ConvertCron); err != nil {

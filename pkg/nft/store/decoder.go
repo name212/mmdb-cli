@@ -20,15 +20,15 @@ type mmdbRecord struct {
 }
 
 type mmdbEntryDecoder struct {
-	country *countryRecord
-	mmdb *mmdbRecord
-	asCountry bool 
+	country   *countryRecord
+	mmdb      *mmdbRecord
+	asCountry bool
 }
 
 func newDecoder() *mmdbEntryDecoder {
 	return &mmdbEntryDecoder{
 		country: &countryRecord{},
-		mmdb: &mmdbRecord{},
+		mmdb:    &mmdbRecord{},
 	}
 }
 

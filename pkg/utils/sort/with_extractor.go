@@ -19,8 +19,8 @@ type SortableExtractor interface {
 }
 
 type SortableExtractorFunc struct {
-	extractor  SortablePartExtractor
-	sorter     func([]string)
+	extractor SortablePartExtractor
+	sorter    func([]string)
 }
 
 func NewSortableExtractorFunc(extractor SortablePartExtractor) *SortableExtractorFunc {
