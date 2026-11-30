@@ -124,7 +124,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 	return res, nil
 }
 
-func (s *FSCronStore) Start(ctx context.Context) error {
+func (s *FSCronStore) Start(ctx context.Context, waitStopCh chan struct{}) error {
 	s.startM.Lock()
 	defer s.startM.Unlock()
 
@@ -152,7 +152,7 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		}
 	}
 
-	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
+	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, waitStopCh, s.logger)
 
 	s.started = true
 

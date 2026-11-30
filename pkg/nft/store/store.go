@@ -46,7 +46,7 @@ const (
 
 type MMDBStore interface {
 	store.ROStore
-	Start(ctx context.Context) error
+	Start(ctx context.Context, waitStopCh chan struct{}) error
 }
 
 type FSCronStore struct {
@@ -139,7 +139,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MM
 	return res, nil
 }
 
-func (s *FSCronStore) Start(ctx context.Context) error {
+func (s *FSCronStore) Start(ctx context.Context, waitStopCh chan struct{}) error {
 	s.startM.Lock()
 	defer s.startM.Unlock()
 
@@ -147,7 +147,7 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		return nil
 	}
 
-	if err := s.mmdbStore.Start(ctx); err != nil {
+	if err := s.mmdbStore.Start(ctx, nil); err != nil {
 		return fmt.Errorf("cannot start nft store, mmdb store was not started: %w", err)
 	}
 
@@ -157,7 +157,7 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		return fmt.Errorf("cannot start nft store, convert before start failed: %w", err)
 	}
 
-	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
+	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, waitStopCh, s.logger)
 
 	s.logInfo(
 		"nft store cron started",
