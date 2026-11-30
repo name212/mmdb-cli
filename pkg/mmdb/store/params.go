@@ -42,10 +42,10 @@ type FSCronStoreParams struct {
 	prepared bool
 }
 
-func ExtractParamsFromEnvs(prefix ...string) (*FSCronStoreParams, error) {
+func ExtractParamsFromEnvs(logger *slog.Logger, prefix ...string) (*FSCronStoreParams, error) {
 	ep := FSCronStoreParamsEnvPrefix
 	if len(prefix) > 0 && prefix[0] != "" {
-		ep = prefix[0]
+		ep = prefix[0] + "_" + ep
 	}
 
 	url, err := downloader.ExtractURLFromEnvs(ep)
@@ -73,6 +73,8 @@ func ExtractParamsFromEnvs(prefix ...string) (*FSCronStoreParams, error) {
 	res.CleanupCron, _ = c.Str(FSCronStoreParamsCleanupCronEnvName)
 	res.Dir, _ = c.Str(FSCronStoreParamsDirEnvName)
 	res.UserID, _ = c.Str(FSCronStoreParamsUserIDEnvName)
+
+	res.Logger = logger
 
 	if err := res.PrepareAndValidate(); err != nil {
 		return nil, err

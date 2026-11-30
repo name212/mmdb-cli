@@ -5,7 +5,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -24,9 +23,11 @@ type CronEntry = string
 const (
 	UserAgent = "mmdb-downloader/0.0"
 
-	LogMMDBStoreAttr       = "mmdb_store"
-	LogMMDBStorePrefixAttr = LogMMDBStoreAttr + "_"
-	LogMMDBStoreErrorAttr  = LogMMDBStorePrefixAttr + "error"
+	LogMMDBStoreAttr             = "mmdb_store"
+	LogMMDBStorePrefixAttr       = LogMMDBStoreAttr + "_"
+	LogMMDBStoreErrorAttr        = LogMMDBStorePrefixAttr + "error"
+	LogMMDBStoreCronDownloadAttr = LogMMDBStorePrefixAttr + "cron_download"
+	LogMMDBStoreCronCleanupAttr  = LogMMDBStorePrefixAttr + "cron_cleanup"
 )
 
 type FSCronStore struct {
@@ -36,9 +37,11 @@ type FSCronStore struct {
 	startM  sync.Mutex
 	started bool
 
-	d      *downloader.Downloader
-	c      *cron.Cron
+	d *downloader.Downloader
+	c *cron.Cron
+
 	logger *slog.Logger
+	params *FSCronStoreParams
 }
 
 func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStore, error) {
@@ -56,6 +59,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 	clientOpts := []client.ClientOpt{
 		client.WithClientLogger(l),
 		client.WithClientUserAgent(UserAgent),
+		client.WithClientTimeout(1 * time.Minute),
 	}
 
 	if params.RetryAttempts > 0 {
@@ -95,8 +99,10 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 		c: cron.New(
 			ucron.LoggerOpt(l),
 			ucron.PanicWrapperOpt(l),
+			cron.WithLocation(time.UTC),
 		),
 		logger: l,
+		params: params,
 	}
 
 	_, err = res.c.AddFunc(params.CleanupCron, func() {
@@ -118,7 +124,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 	return res, nil
 }
 
-func (s *FSCronStore) Start(ctx context.Context) error {
+func (s *FSCronStore) Start(ctx context.Context, waitStopCh chan struct{}) error {
 	s.startM.Lock()
 	defer s.startM.Unlock()
 
@@ -127,14 +133,26 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 	}
 
 	t, err := s.LatestTime()
-	if err != nil && errors.Is(err, store.ErrNotPresent) {
+	if err != nil {
+		if !store.IsNotPresent(err) {
+			return fmt.Errorf("cannot start mmdb store, cannot get latest mmdb time: %w", err)
+		}
+
+		s.logInfoMMDB("no any mmdb was found. start download first")
+
 		errD := s.download(ctx)
 		if errD != nil {
 			return fmt.Errorf("cannot start mmdb store, latest mmdb file not present and cannot downloaded: %w", errD)
 		}
+
+		var errL error
+		t, errL = s.LatestTime()
+		if errL != nil {
+			return fmt.Errorf("cannot start mmdb store, cannot get latest time after first download: %w", errL)
+		}
 	}
 
-	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, s.logger)
+	ucron.StartWithStopGoroutine(ctx, s.c, 30*time.Second, waitStopCh, s.logger)
 
 	s.started = true
 
@@ -142,6 +160,8 @@ func (s *FSCronStore) Start(ctx context.Context) error {
 		"mmdb store cron started",
 		slog.String(store.LogFSStoreLatestTimeAttr, store.LatestTimeFormat(t)),
 		slog.Int64(store.LogFSStoreLatestTimeUnixAttr, t.UnixNano()),
+		slog.String(LogMMDBStoreCronDownloadAttr, s.params.DownloadCron),
+		slog.String(LogMMDBStoreCronCleanupAttr, s.params.CleanupCron),
 	)
 
 	return nil

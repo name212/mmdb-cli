@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -29,4 +30,8 @@ type Store interface {
 	CleanOlds(ctx context.Context) error
 	HasReads() bool
 	TmpDir() string
+}
+
+func IsNotPresent(err error) bool {
+	return errors.Is(err, ErrNotPresent)
 }

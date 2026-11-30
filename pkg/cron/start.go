@@ -5,6 +5,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,7 +13,7 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-func StartWithStopGoroutine(ctx context.Context, c *cron.Cron, stopTimeout time.Duration, l *slog.Logger) {
+func StartWithStopGoroutine(ctx context.Context, c *cron.Cron, stopTimeout time.Duration, waitStopCh chan struct{}, l *slog.Logger) {
 	logInfo := func(msg string, attrs ...any) {
 		if l == nil {
 			return
@@ -40,12 +41,18 @@ func StartWithStopGoroutine(ctx context.Context, c *cron.Cron, stopTimeout time.
 			slog.String("wait_timeout", stopTimeoutStr),
 		)
 
+		if waitStopCh != nil {
+			defer func() {
+				close(waitStopCh)
+			}()
+		}
+
 		stopCtx := c.Stop()
 
 		select {
 		case <-stopCtx.Done():
 			stopErr := stopCtx.Err()
-			if stopErr != nil {
+			if stopErr != nil && !errors.Is(stopErr, context.Canceled) {
 				logError("stop cron returns error", stopErr)
 				return
 			}

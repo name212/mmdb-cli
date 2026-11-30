@@ -9,14 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,9 +23,13 @@ import (
 	"github.com/name212/netpacket/l7/http/client"
 
 	"github.com/name212/mmdb-cli/pkg/store/tmp"
+	fsutils "github.com/name212/mmdb-cli/pkg/utils/fs"
+	"github.com/name212/mmdb-cli/pkg/utils/sort"
 )
 
-var _ Store = &FSStore{}
+var (
+	_ Store = &FSStore{}
+)
 
 type ctxUnixTimeKey string
 
@@ -46,7 +47,7 @@ const (
 	LogFSStoreErrorAttr          = LogFSStorePrefixAttr + "error"
 	LogFSStoreCurFilesAttr       = LogFSStorePrefixAttr + "count_files"
 
-	LogFSStoreCleanupAttr                = LogFSStorePrefixAttr + "cleanup"
+	LogFSStoreCleanupAttr                = LogFSStorePrefixAttr + "cleanup_"
 	LogFSStoreCleanupPathAttr            = LogFSStoreCleanupAttr + "cleanup_path"
 	LogFSStoreCleanupWillDeleteAttr      = LogFSStoreCleanupAttr + "will_delete_path"
 	LogFSStoreCleanupNotDeletedCountAttr = LogFSStoreCleanupAttr + "not_deleted_count"
@@ -66,7 +67,9 @@ type FSStore struct {
 	keepFiles       int
 
 	fullPath string
-	nameRe   *regexp.Regexp
+
+	nameRe *regexp.Regexp
+	sorter *sort.SortableExtractorFunc
 
 	reads *atomic.Int64
 }
@@ -105,6 +108,7 @@ func NewFSStore(dir string, name ...string) (*FSStore, error) {
 		nameRe:    re,
 		reads:     &atomic.Int64{},
 		keepFiles: 1,
+		sorter:    sort.NewSortableExtractorFunc(extractTimestamp).WithDesc(),
 	}, nil
 }
 
@@ -330,7 +334,7 @@ func (s *FSStore) doClean(_ context.Context) error {
 		return nil
 	}
 
-	forRemove := all[s.keepFiles-1:]
+	forRemove := all[s.keepFiles:]
 
 	s.log(
 		client.LogFuncInfo,
@@ -443,55 +447,27 @@ func (s *FSStore) latestDest(ctx context.Context) string {
 		}
 	}
 
-	return fmt.Sprintf("%d%s%s", timeToPath, FSStoreTimeSeparator, s.fullPath)
+	n := fmt.Sprintf("%d%s%s", timeToPath, FSStoreTimeSeparator, s.name)
+
+	return path.Join(s.dir, n)
 }
 
 func (s *FSStore) findLatest() ([]string, string, string, error) {
-	if s.appendTimestamp {
+	if !s.appendTimestamp {
 		return []string{s.fullPath}, s.fullPath, "", nil
 	}
 
-	forSort := make([]string, 0, 4)
-	timeToName := make(map[string]string, 4)
-
-	err := filepath.Walk(s.dir, func(path string, info fs.FileInfo, err error) error {
-		if info.IsDir() {
-			return nil
-		}
-
-		n := info.Name()
-
-		if !s.nameRe.MatchString(n) {
-			return nil
-		}
-
-		t := extractTimestamp(n)
-
-		forSort = append(forSort, n)
-		timeToName[t] = n
-
-		return nil
-	})
-
+	res, err := fsutils.FindFilesSort(s.dir, s.nameRe, s.sorter, true)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("cannot walk store dir '%s': %w", s.dir, err)
 	}
 
-	if len(forSort) == 0 {
+	if len(res) == 0 {
 		return nil, "", "", nil
 	}
 
-	sort.Strings(forSort)
-	slices.Reverse(forSort)
-
-	res := make([]string, 0, len(forSort))
-
-	for _, p := range forSort {
-		res = append(res, timeToName[p])
-	}
-
-	last := path.Join(s.dir, res[0])
-	lastTime := forSort[0]
+	last := res[0]
+	lastTime := extractTimestamp(filepath.Base(last))
 
 	return res, last, lastTime, nil
 }

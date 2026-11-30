@@ -5,7 +5,6 @@ package http
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -111,7 +110,7 @@ func (h *Handler) baseHeaders(t *time.Time, name string) response.Headers {
 
 func (h *Handler) handleErr(w http.ResponseWriter, r *http.Request, err error, t *time.Time, name string) bool {
 	if err != nil {
-		if errors.Is(err, store.ErrNotPresent) {
+		if store.IsNotPresent(err) {
 			response.NotFound(w, r)
 			return true
 		}
