@@ -109,6 +109,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MM
 		c: cron.New(
 			ucron.LoggerOpt(l),
 			ucron.PanicWrapperOpt(l),
+			cron.WithLocation(time.UTC),
 		),
 		logger:  l,
 		tmpDir:  params.Dir,
@@ -126,7 +127,9 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams, mmdbStore MM
 
 	_, err = res.c.AddFunc(params.ConvertCron, func() {
 		_, err := res.convert(ctx)
-		res.logError("cron convert failed", err)
+		if err != nil {
+			res.logError("cron convert failed", err)
+		}
 	})
 
 	if err != nil {
@@ -186,7 +189,7 @@ func (s *FSCronStore) logInfo(msg string, attrs ...any) {
 }
 
 func (s *FSCronStore) logError(msg string, err error) {
-	if s.logger == nil {
+	if s.logger == nil || err == nil {
 		return
 	}
 

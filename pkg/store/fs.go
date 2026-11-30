@@ -47,7 +47,7 @@ const (
 	LogFSStoreErrorAttr          = LogFSStorePrefixAttr + "error"
 	LogFSStoreCurFilesAttr       = LogFSStorePrefixAttr + "count_files"
 
-	LogFSStoreCleanupAttr                = LogFSStorePrefixAttr + "cleanup"
+	LogFSStoreCleanupAttr                = LogFSStorePrefixAttr + "cleanup_"
 	LogFSStoreCleanupPathAttr            = LogFSStoreCleanupAttr + "cleanup_path"
 	LogFSStoreCleanupWillDeleteAttr      = LogFSStoreCleanupAttr + "will_delete_path"
 	LogFSStoreCleanupNotDeletedCountAttr = LogFSStoreCleanupAttr + "not_deleted_count"
@@ -334,7 +334,7 @@ func (s *FSStore) doClean(_ context.Context) error {
 		return nil
 	}
 
-	forRemove := all[s.keepFiles-1:]
+	forRemove := all[s.keepFiles:]
 
 	s.log(
 		client.LogFuncInfo,

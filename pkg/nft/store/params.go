@@ -24,7 +24,7 @@ const (
 
 	DefaultConvertV4Cron CronEntry = "15 4 * * *"
 	DefaultConvertV6Cron CronEntry = "17 4 * * *"
-	DefaultCleanupCron CronEntry = "0 9 * * *"
+	DefaultCleanupCron CronEntry = "0 * * * *"
 )
 
 type FSCronStoreParams struct {

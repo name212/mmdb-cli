@@ -99,6 +99,7 @@ func NewFSCronStore(ctx context.Context, params *FSCronStoreParams) (*FSCronStor
 		c: cron.New(
 			ucron.LoggerOpt(l),
 			ucron.PanicWrapperOpt(l),
+			cron.WithLocation(time.UTC),
 		),
 		logger: l,
 		params: params,
