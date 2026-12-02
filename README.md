@@ -1,2 +1,2 @@
 # mmdb-cli
-Maxmind db utils cli tool
+Maxmind db utils
