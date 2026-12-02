@@ -7,6 +7,12 @@ export HELP_LIBRARIES_FIRST = true
 
 export HELP_LIBRARIES_OUT = $(CURDIR)/makefile-go
 
-lint: go/lint
-lint/fix: go/lint/fix
-license: go/check/license
+lint: go/lint ## Lint code
+
+lint/fix: go/lint/fix ## Lint and fix code
+
+license: go/check/license ## Check license comment present
+
+tidy: go/tidy ## Run go mod tidy
+
+.PHONY: lint lint/fix license tidy
