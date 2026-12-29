@@ -16,10 +16,11 @@ const (
 	URLHeadersSeparator = ";;"
 	URLHeaderSeparator  = "="
 
-	URLTemplateEnvName = "DOWNLOADER_URL"
-	URLTokenEnvName    = "DOWNLOADER_TOKEN"
-	URLInsecureEnvName = "DOWNLOADER_INSECURE"
-	URLHeadersEnvName  = "DOWNLOADER_HEADERS"
+	URLTemplateEnvName  = "DOWNLOADER_URL"
+	URLTokenEnvName     = "DOWNLOADER_TOKEN"
+	URLInsecureEnvName  = "DOWNLOADER_INSECURE"
+	URLHeadersEnvName   = "DOWNLOADER_HEADERS"
+	URLUserAgentEnvName = "DOWNLOADER_USER_AGENT"
 )
 
 var (
@@ -32,6 +33,8 @@ type URL struct {
 	// Access token to download
 	Token    string
 	Insecure bool
+
+	UserAgent string
 
 	// If passed add add headers to request
 	// for add token use {{token}}
@@ -57,12 +60,14 @@ func ExtractURLFromEnvs(prefix string) (*URL, error) {
 
 	insecure, _ := c.Bool(URLInsecureEnvName)
 	token, _ := c.Str(URLTokenEnvName)
+	userAgent, _ := c.Str(URLUserAgentEnvName)
 
 	u := &URL{
 		Template:         uStr,
 		HeadersTemplates: headers,
 		Insecure:         insecure,
 		Token:            token,
+		UserAgent:        userAgent,
 	}
 
 	if err := u.InitAndValidate(); err != nil {
